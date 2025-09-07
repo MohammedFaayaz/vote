@@ -1,0 +1,324 @@
+<!-- Team Voting App
+Single-file HTML app. Save as `index.html` and open in your browser.
+Features:
+- Admin form to add teams (name + optional image URL)
+- Set maximum votes allowed per user (default 3)
+- Each visitor (browser) can vote up to the max. Votes persist in localStorage.
+- Users can undo a vote (so they can change their choices as long as they don't exceed the limit)
+- Responsive, modern UI (vanilla JS + simple CSS)
+
+Notes:
+- This is a frontend-only demo. For multi-user real voting (shared across devices) you'd need a backend + DB.
+- If you want a backend (Node/Express, Flask) or CSV export, tell me and I'll add it.
+
+Enjoy — Jarvis
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Team Voting App</title>
+  <style>
+    :root{
+      --bg:#0f1724; /* deep navy */
+      --card:#0b1220;
+      --accent:#0ea5d9; /* cyan-ish */
+      --muted:#94a3b8;
+      --glass: rgba(255,255,255,0.04);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(180deg,var(--bg),#071020);color:#e6eef6;min-height:100vh;padding:24px}
+    .container{max-width:1100px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;gap:12px}
+    h1{font-size:20px;margin:0}
+    .sub{color:var(--muted);font-size:13px}
+
+    .layout{display:grid;grid-template-columns:1fr 360px;gap:18px}
+    @media (max-width:880px){.layout{grid-template-columns:1fr}}
+
+    .card{background:linear-gradient(180deg,var(--card),rgba(9,14,20,0.9));padding:16px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+
+    /* Teams grid */
+    .teams{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+    .team{background:var(--glass);padding:12px;border-radius:10px;display:flex;gap:12px;align-items:center}
+    .team img{width:64px;height:64px;border-radius:8px;object-fit:cover;border:1px solid rgba(255,255,255,0.06)}
+    .team .info{flex:1}
+    .team .info h3{margin:0;font-size:16px}
+    .team .info p{margin:6px 0 0;font-size:13px;color:var(--muted)}
+    .controls{display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+    button.btn{background:linear-gradient(90deg,var(--accent),#7dd3fc);border:none;color:#022;padding:8px 12px;border-radius:8px;font-weight:600;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);padding:6px 10px;border-radius:8px}
+    button:disabled{opacity:0.5;cursor:not-allowed}
+
+    /* Admin area */
+    form{display:flex;flex-direction:column;gap:8px}
+    input[type=text], input[type=number]{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px;border-radius:8px;color:inherit}
+    label{font-size:13px;color:var(--muted)}
+
+    .small{font-size:13px;color:var(--muted)}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+
+    .top-stats{display:flex;gap:12px;align-items:center}
+    .stat{background:transparent;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);font-size:13px}
+
+    .team-voted{outline:2px solid rgba(14,165,217,0.15)}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Team Voting App</h1>
+        <div class="sub">Add as many teams as you want. Each visitor can vote up to <span id="display-max">3</span> teams.</div>
+      </div>
+      <div class="top-stats">
+        <div class="stat">Teams: <strong id="stat-teams">0</strong></div>
+        <div class="stat">Total Votes: <strong id="stat-votes">0</strong></div>
+      </div>
+    </header>
+
+    <div class="layout">
+      <main class="card">
+        <h2 style="margin-top:0">Vote for your favourite teams</h2>
+        <p class="small">Each visitor can select up to <strong id="small-max">3</strong> teams. Click vote to toggle your vote. Your choices are saved in this browser.</p>
+
+        <div style="margin-top:12px" class="teams" id="teams-list">
+          <!-- teams render here -->
+        </div>
+
+      </main>
+
+      <aside>
+        <div class="card">
+          <h3 style="margin-top:0">Admin / Controls</h3>
+          <form id="add-team-form">
+            <label>Team name</label>
+            <input type="text" id="team-name" placeholder="Team Alpha" required />
+            <label>Image URL (optional)</label>
+            <input type="text" id="team-image" placeholder="https://...jpg" />
+            <div style="display:flex;gap:8px">
+              <button class="btn" type="submit">Add team</button>
+              <button type="button" id="clear-data" class="ghost">Reset local data</button>
+            </div>
+          </form>
+
+          <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)" />
+
+          <label>Max votes per user</label>
+          <input type="number" id="max-votes" min="1" max="10" value="3" />
+          <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+            <button id="apply-max" class="btn">Apply</button>
+            <button id="export" class="ghost" title="Download votes as JSON">Export JSON</button>
+          </div>
+
+          <p class="small" style="margin-top:12px">Tip: This demo stores everything in your browser. For a real multi-user vote board you need a backend + database.</p>
+        </div>
+      </aside>
+    </div>
+
+    <footer>
+      Built by Jarvis — tell me if you want: a backend, authentication, or CSV results download.
+    </footer>
+  </div>
+
+  <script>
+    // Simple Team Voting App (frontend-only)
+    // localStorage keys
+    const STORAGE_TEAMS = 'tv_teams_v1';
+    const STORAGE_VOTES = 'tv_votes_v1'; // mapping teamId -> count
+    const STORAGE_USER = 'tv_user_votes_v1'; // array of teamIds this user voted
+    const STORAGE_MAX = 'tv_max_votes_v1';
+
+    // Utilities
+    function uid(len=8){return Math.random().toString(36).slice(2,2+len)}
+
+    // Load & save
+    function loadJSON(key, fallback){try{const s=localStorage.getItem(key);return s?JSON.parse(s):fallback}catch(e){return fallback}}
+    function saveJSON(key,val){localStorage.setItem(key,JSON.stringify(val))}
+
+    // Initial state
+    let teams = loadJSON(STORAGE_TEAMS, []);
+    let votes = loadJSON(STORAGE_VOTES, {});
+    let userVotes = loadJSON(STORAGE_USER, []);
+    let maxVotes = loadJSON(STORAGE_MAX, 3);
+
+    // DOM refs
+    const teamsList = document.getElementById('teams-list');
+    const statTeams = document.getElementById('stat-teams');
+    const statVotes = document.getElementById('stat-votes');
+    const smallMax = document.getElementById('small-max');
+    const displayMax = document.getElementById('display-max');
+
+    // Render teams
+    function render(){
+      teamsList.innerHTML = '';
+      teams.forEach(team => {
+        const tCount = votes[team.id] || 0;
+        const voted = userVotes.includes(team.id);
+
+        const div = document.createElement('div');
+        div.className = 'team' + (voted? ' team-voted':'');
+
+        const img = document.createElement('img');
+        img.src = team.image || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="100%" height="100%" fill="%230e1722"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="%23a0c4d6" font-size="22">'+encodeURIComponent(team.name.charAt(0).toUpperCase())+'</text></svg>';
+        img.alt = team.name;
+
+        const info = document.createElement('div');
+        info.className = 'info';
+        const h = document.createElement('h3'); h.textContent = team.name;
+        const p = document.createElement('p'); p.textContent = tCount + ' votes';
+        info.appendChild(h); info.appendChild(p);
+
+        const controls = document.createElement('div');
+        controls.className = 'controls';
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        btn.textContent = voted? 'Undo vote' : 'Vote';
+        btn.disabled = !voted && userVotes.length >= maxVotes;
+        btn.onclick = () => toggleVote(team.id);
+
+        // small admin delete button (for convenience)
+        const del = document.createElement('button');
+        del.className = 'ghost';
+        del.textContent = 'Delete';
+        del.title = 'Remove team (removes all votes for this team)';
+        del.onclick = ()=>{ if(confirm('Delete team "'+team.name+'"?')) removeTeam(team.id)};
+
+        controls.appendChild(btn);
+        controls.appendChild(del);
+
+        div.appendChild(img);
+        div.appendChild(info);
+        div.appendChild(controls);
+
+        teamsList.appendChild(div);
+      });
+
+      // stats
+      statTeams.textContent = teams.length;
+      const totalVotes = Object.values(votes).reduce((a,b)=>a+b,0);
+      statVotes.textContent = totalVotes;
+
+      smallMax.textContent = maxVotes;
+      displayMax.textContent = maxVotes;
+
+      saveJSON(STORAGE_TEAMS, teams);
+      saveJSON(STORAGE_VOTES, votes);
+      saveJSON(STORAGE_USER, userVotes);
+      saveJSON(STORAGE_MAX, maxVotes);
+    }
+
+    // Add team
+    document.getElementById('add-team-form').addEventListener('submit', e=>{
+      e.preventDefault();
+      const name = document.getElementById('team-name').value.trim();
+      const image = document.getElementById('team-image').value.trim();
+      if(!name) return alert('Enter team name');
+      const t = { id: uid(10), name, image: image || '' };
+      teams.push(t);
+      // initialize votes
+      votes[t.id] = 0;
+      document.getElementById('team-name').value='';
+      document.getElementById('team-image').value='';
+      render();
+    })
+
+    // Remove team
+    function removeTeam(teamId){
+      teams = teams.filter(t=>t.id!==teamId);
+      // remove votes mapping
+      if(votes[teamId]) delete votes[teamId];
+      // remove from user's voted list
+      userVotes = userVotes.filter(id=>id!==teamId);
+      render();
+    }
+
+    // Toggle vote
+    function toggleVote(teamId){
+      const has = userVotes.includes(teamId);
+      if(has){
+        // undo
+        userVotes = userVotes.filter(id=>id!==teamId);
+        votes[teamId] = Math.max(0,(votes[teamId]||0)-1);
+        render();
+        return;
+      }
+      if(userVotes.length >= maxVotes){
+        alert('You can only vote for up to ' + maxVotes + ' teams. Undo a vote to choose a different team.');
+        return;
+      }
+      userVotes.push(teamId);
+      votes[teamId] = (votes[teamId]||0)+1;
+      render();
+    }
+
+    // Apply max votes
+    document.getElementById('apply-max').addEventListener('click', ()=>{
+      const v = parseInt(document.getElementById('max-votes').value) || 3;
+      if(v<1){alert('Minimum 1 vote');return}
+      maxVotes = v;
+      // if user exceeded new limit, trim from end
+      if(userVotes.length > maxVotes){
+        // reduce counts for trimmed items
+        const toRemove = userVotes.slice(maxVotes);
+        toRemove.forEach(id=>{ votes[id] = Math.max(0,(votes[id]||0)-1)});
+        userVotes = userVotes.slice(0,maxVotes);
+        alert('Your local votes were trimmed to the new max: '+maxVotes);
+      }
+      render();
+    })
+
+    // Reset local data
+    document.getElementById('clear-data').addEventListener('click', ()=>{
+      if(!confirm('This will clear teams, votes and your local selections. Continue?')) return;
+      localStorage.removeItem(STORAGE_TEAMS);
+      localStorage.removeItem(STORAGE_VOTES);
+      localStorage.removeItem(STORAGE_USER);
+      localStorage.removeItem(STORAGE_MAX);
+      teams = []; votes = {}; userVotes = []; maxVotes = 3;
+      document.getElementById('max-votes').value = maxVotes;
+      render();
+    })
+
+    // Export JSON
+    document.getElementById('export').addEventListener('click', ()=>{
+      const payload = { teams, votes };
+      const blob = new Blob([JSON.stringify(payload, null, 2)],{type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'team_votes.json';
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    })
+
+    // initialize example teams if none exist
+    if(teams.length===0){
+      const samples = [
+        {id: uid(8), name:'Team Alpha', image:''},
+        {id: uid(8), name:'Team Beta', image:''},
+        {id: uid(8), name:'Team Gamma', image:''}
+      ];
+      teams = samples;
+      samples.forEach(s=>votes[s.id]=0);
+      render();
+    } else {
+      render();
+    }
+
+    // Keep UI updated if storage changes in another tab
+    window.addEventListener('storage', (e)=>{
+      if([STORAGE_TEAMS,STORAGE_VOTES,STORAGE_USER,STORAGE_MAX].includes(e.key)){
+        teams = loadJSON(STORAGE_TEAMS, teams);
+        votes = loadJSON(STORAGE_VOTES, votes);
+        userVotes = loadJSON(STORAGE_USER, userVotes);
+        maxVotes = loadJSON(STORAGE_MAX, maxVotes);
+        document.getElementById('max-votes').value = maxVotes;
+        render();
+      }
+    })
+
+  </script>
+</body>
+</html>
